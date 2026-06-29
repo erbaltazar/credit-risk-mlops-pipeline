@@ -216,3 +216,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project Specific Ignored Files
+data/
+mlruns/
+.pytest_cache/
+*.pkl
+*.onnx
