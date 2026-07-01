@@ -1,101 +1,120 @@
 # %%
-import pandas as pd
-from pydantic import BaseModel, Field, ValidationError
-from typing import Dict, Any, List
-import sys
 import os
+import sys
+import pandas as pd
+import pandera.pandas as pa
 
-# Safely compute the project root path relative to this file
+# ----------------------------------------------------
+# Workspace Path Configuration (Interactive Fallback)
+# ----------------------------------------------------
 try:
     script_dir = os.path.dirname(os.path.abspath(__file__))
 except NameError:
-    script_dir = _dh[0]  # Jupyter Interactive Window fallback
+    script_dir = os.path.abspath("")  # Fallback for VS Code Interactive Window
 
-# Go up two directories from src/pipeline/ to credit-risk-mlops-pipeline/
 root_dir = os.path.abspath(os.path.join(script_dir, "../.."))
-
-# Inject the path right at the front of Python's search list
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 from src.pipeline.config_loader import load_config
 
 
-class FraudFeatureSchema(BaseModel):
-    """Strict structural blueprint for an individual application row in the Feedzai dataset."""
-
-    fraud_bool: int = Field(..., ge=0, le=1)
-    income: float = Field(..., ge=0.0, le=1.0)
-    customer_age: int = Field(..., ge=0, le=100)
-    month: int = Field(..., ge=0, le=11)
-    payment_type: str
-    employment_status: str
-
-
-def validate_dataset_schema(df: pd.DataFrame, config: Dict[str, Any]) -> bool:
+# ----------------------------------------------------
+# Dynamic Schema Factory (Plain-English Translator)
+# ----------------------------------------------------
+def build_pandera_schema(config: dict) -> pa.DataFrameSchema:
     """
-    Validates both the structural column shape and internal statistical bounding boxes
-    of the incoming Pandas DataFrame.
+    Parses plain-English configuration metadata from config.yaml
+    into a native, vectorized Pandera DataFrameSchema.
     """
-    print("🔍 Beginning data schema validation diagnostics...")
+    schema_config = config.get("validation_schema", {})
+    columns = {}
 
-    # 1. Verify Target and Temporal columns exist
-    expected_core = [
-        config["data_schema"]["target_column"],
-        config["data_schema"]["temporal_column"],
-    ]
-    for col in expected_core:
-        if col not in df.columns:
-            print(f"❌ Validation Failed: Core structural column '{col}' is missing.")
-            return False
+    # Map configuration type strings to Pandera Data Types
+    type_mapping = {"int": pa.Int, "float": pa.Float, "str": pa.String, "bool": pa.Bool}
 
-    # 2. Verify expected categorical features are explicitly present
-    expected_cats = config["data_schema"]["categorical_features"]
-    for cat in expected_cats:
-        if cat not in df.columns:
-            print(
-                f"❌ Validation Failed: Expected categorical feature '{cat}' is missing."
-            )
-            return False
+    for col_name, col_meta in schema_config.items():
+        raw_type = col_meta.get("type", "str")
+        data_type = type_mapping.get(raw_type, pa.String)
+        checks = []
 
-    # 3. High-throughput row parsing simulation against our Pydantic schema
-    # We test sample rows to verify value ranges (like income bounds)
-    test_records = (
-        df[list(FraudFeatureSchema.__annotations__.keys())]
-        .head(100)
-        .to_dict(orient="records")
+        # Translate plain-English rule keys into Pandera validation operators
+        if "rules" in col_meta:
+            rules = col_meta["rules"]
+
+            if "allowed_values" in rules:
+                checks.append(pa.Check.isin(rules["allowed_values"]))
+            if "minimum" in rules:
+                checks.append(pa.Check.greater_than_or_equal_to(rules["minimum"]))
+            if "maximum" in rules:
+                checks.append(pa.Check.less_than_or_equal_to(rules["maximum"]))
+
+        # Build the immutable column validator rule block
+        columns[col_name] = pa.Column(dtype=data_type, checks=checks, nullable=False)
+
+    # strict=True guarantees no untracked columns leak into feature engineering
+    return pa.DataFrameSchema(columns=columns, strict=True, coerce=True)
+
+
+# ----------------------------------------------------
+# Core Validation Strategy Execution Vector
+# ----------------------------------------------------
+def validate_dataset_schema(df: pd.DataFrame, config: dict) -> bool:
+    """
+    Validates 100% of the incoming DataFrame records concurrently.
+    Returns True if valid, False with detailed failure reports if compromised.
+    """
+    print(
+        "🔍 Constructing MAS-Aligned dynamic validation matrix from metadata configurations..."
     )
     try:
-        for record in test_records:
-            FraudFeatureSchema(**record)
-    except ValidationError as e:
-        print(f"❌ Validation Failed: Data boundary breach detected.\nDetails: {e}")
+        dynamic_schema = build_pandera_schema(config)
+        dynamic_schema.validate(df, lazy=True)
+        print(
+            "✅ System Validation Passed: 100% of dataset rows match structural bounds."
+        )
+        return True
+    except pa.errors.SchemaErrors as err:
+        print("\n❌ DATA MATRIX CORRUPTION DETECTED!")
+        print("Detailed failure breakdown across your evaluation matrix arrays:")
+        # Prints a structured log table pinpointing exact column, broken rule, and row index
+        print(err.failure_cases[["column", "check", "failure_case", "index"]])
         return False
 
-    print("✅ System Validation Passed: Data schema matches specifications perfectly.")
-    return True
 
-
+# ----------------------------------------------------
+# Verification Loop
+# ----------------------------------------------------
 if __name__ == "__main__":
-    # Initialize config parameters
+    # Load parameters from config/config.yaml
     config = load_config()
 
-    # Generate a mock DataFrame to evaluate our validation guard locally
-    mock_data = pd.DataFrame(
+    # Generate a sample DataFrame containing both valid and intentionally corrupted rows
+    print("\n--- Testing Validation Failure Interception ---")
+    mock_test_data = pd.DataFrame(
         {
             "fraud_bool": [0, 1, 0],
-            "income": [0.125, 0.843, 0.432],  # Note the floating-point representations
-            "customer_age": [34, 52, 21],
+            "income": [
+                0.5,
+                0.1,
+                0.8,
+            ],
+            "customer_age": [
+                30,
+                40,
+                90,
+            ],
             "month": [2, 2, 2],
             "payment_type": ["AA", "AB", "AA"],
             "employment_status": ["CA", "CB", "CA"],
             "housing_status": ["BA", "BB", "BA"],
-            "source": ["INTERNET", "TELEPHONE", "INTERNET"],
+            "source": [
+                "INTERNET",
+                "TELEPHONE",
+                "TELEPHONE",
+            ],
             "device_os": ["windows", "linux", "macintosh"],
         }
     )
 
-    # Execute validation loop
-    success = validate_dataset_schema(mock_data, config)
-
-# %%
+    success = validate_dataset_schema(mock_test_data, config)

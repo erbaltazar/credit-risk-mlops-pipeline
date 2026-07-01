@@ -52,3 +52,65 @@ validation_params:
 mlflow:
   experiment_name: "feedzai-fraud-detection"
   tracking_uri: "mlruns"
+
+# =====================================================================
+# Credit Risk MLOps Pipeline Configuration Profile (MAS-Aligned)
+# Target Architecture: Singapore Production Cluster (April 2027)
+# =====================================================================
+
+model_params:
+  learning_rate: 0.05
+  max_depth: 6
+  n_estimators: 100
+
+# ---------------------------------------------------------------------
+# Plain-English Data Validation Schema (Feedzai NeurIPS Ground-Truth)
+# ---------------------------------------------------------------------
+validation_schema:
+  fraud_bool:
+    type: "int"
+    rules:
+      allowed_values: [0, 1]
+      
+  income:
+    type: "float"
+    rules:
+      minimum: 0.1
+      maximum: 0.9
+      
+  customer_age:
+    type: "int"
+    rules:
+      minimum: 10
+      maximum: 90
+      
+  month:
+    type: "int"
+    rules:
+      minimum: 0
+      maximum: 7
+      
+  payment_type:
+    type: "str"
+    rules:
+      allowed_values: ["AA", "AB", "AC", "AD", "AE"]
+      
+  employment_status:
+    type: "str"
+    rules:
+      allowed_values: ["CA", "CB", "CC", "CD", "CE", "CF", "CG"]
+      
+  housing_status:
+    type: "str"
+    rules:
+      allowed_values: ["BA", "BB", "BC", "BD", "BE", "BF", "BG"]
+      
+  source:
+    type: "str"
+    rules:
+      allowed_values: ["INTERNET", "TELEPHONE"]
+      
+  device_os:
+    type: "str"
+    rules:
+      allowed_values: ["windows", "ubuntu", "linux", "macintosh", "x11", "other"]
